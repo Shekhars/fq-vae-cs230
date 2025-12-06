@@ -1,0 +1,8 @@
+faiss-gpu @ https://github.com/kyamagu/faiss-wheels/releases/download/v1.7.3/faiss_gpu-1.7.3-cp310-cp310-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
+ipython==8.37.0
+numpy==1.26.4
+pandas==2.3.3
+ruff==0.14.8
+torch==2.7.1+cu118
+torchvision==0.22.1
+tqdm==4.67.1
