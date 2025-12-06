@@ -11,7 +11,6 @@ import glob
 import json
 import logging
 import math
-import os
 from pathlib import Path
 from typing import Dict, List, Tuple
 
@@ -426,7 +425,6 @@ def quantize_perdim_ternary(x: np.ndarray, T: float) -> np.ndarray:
 def faiss_multi_gpu_search(
     data: np.ndarray,  # [Nc, D]
     queries: np.ndarray,  # [Q, D]
-    metric: str,
     K: int,
     gpu_ids: List[int],
     base_idx: int = 0,
@@ -471,13 +469,7 @@ def faiss_multi_gpu_search(
         cfg.device = int(gid)
         cfg.useFloat16 = True 
 
-        if metric == "ip":
-            idx = faiss.GpuIndexFlatIP(res, dim, cfg)
-        elif metric == "l2":
-            idx = faiss.GpuIndexFlatL2(res, dim, cfg)
-        else:
-            raise ValueError(f"Unknown metric: {metric}")
-
+        idx = faiss.GpuIndexFlatIP(res, dim, cfg)
         idx._gpu_res = res
         idx.add(sub)
         gpu_indices.append(idx)
@@ -506,12 +498,8 @@ def faiss_multi_gpu_search(
         catD = np.concatenate(D_list)
         catI = np.concatenate(I_list)
 
-        if metric == "ip":
-            idx_top = np.argpartition(catD, -K)[-K:]
-            idx_top = idx_top[np.argsort(-catD[idx_top])]
-        else:  # l2
-            idx_top = np.argpartition(catD, K)[:K]
-            idx_top = idx_top[np.argsort(catD[idx_top])]
+        idx_top = np.argpartition(catD, -K)[-K:]
+        idx_top = idx_top[np.argsort(-catD[idx_top])]
 
         D_all[qi] = catD[idx_top]
         I_all[qi] = catI[idx_top]
@@ -530,7 +518,6 @@ def compute_ground_truth(
     """
     Multi-GPU ground truth using FAISS GpuIndexFlat (manual sharding).
     """
-    metric = "ip"
     ensure_dir(cache_dir)
     n_docs, dim = docs.shape
     n_queries = queries.shape[0]
@@ -538,7 +525,7 @@ def compute_ground_truth(
     if K_gt > FAISS_GPU_MAX_K:
         raise ValueError(f"K_gt={K_gt} > FAISS GPU limit {FAISS_GPU_MAX_K}; ")
 
-    gt_prefix = cache_dir / f"gt_docs{n_docs}_q{n_queries}_K{K_gt}_{metric}"
+    gt_prefix = cache_dir / f"gt_docs{n_docs}_q{n_queries}_K{K_gt}"
     idx_path = gt_prefix.with_suffix(".indices.npy")
     dist_path = gt_prefix.with_suffix(".distances.npy")
 
@@ -549,8 +536,7 @@ def compute_ground_truth(
         return D_gt, I_gt
 
     logging.info(
-        "Computing ground truth (metric=%s, K=%d) for %d queries over %d docs",
-        metric,
+        "Computing ground truth (K=%d) for %d queries over %d docs",
         K_gt,
         n_queries,
         n_docs,
@@ -569,7 +555,6 @@ def compute_ground_truth(
         D_chunk, I_chunk = faiss_multi_gpu_search(
             data=docs_chunk,
             queries=queries_c,
-            metric=metric,
             K=K_gt,
             gpu_ids=gpu_ids,
             base_idx=start,
@@ -616,7 +601,6 @@ def run_experiment_faiss(
     chunk_size_docs: int,
 ) -> None:
     """FAISS multi-GPU path for quantized search when topC <= 2048."""
-    metric = "ip"
     n_docs, dim = docs.shape
     n_queries = queries.shape[0]
 
@@ -662,7 +646,6 @@ def run_experiment_faiss(
         D_chunk, I_chunk = faiss_multi_gpu_search(
             data=codes_chunk,
             queries=query_codes,
-            metric=metric,
             K=topC,
             gpu_ids=gpu_ids,
             base_idx=start,
@@ -745,7 +728,6 @@ def run_experiment_torch(
     batch_size_queries: int,
 ) -> None:
     """Multi-GPU PyTorch path for quantized search when topC > 2048."""
-    metric = "ip"
     n_docs, dim = docs.shape
     n_queries = queries.shape[0]
 
